@@ -94,8 +94,12 @@ struct nir_shader;
 bool
 grate_nir_to_fp(struct grate_fp_shader *fps, int *num_segments,
                 struct nir_shader *s, bool blended, const char **error);
+/* everything that rewrites the shader: grate_nir_to_fp() only reads it */
 void
 grate_nir_fs_lower(struct nir_shader *s);
+/* the last step of grate_nir_fs_lower(), see fp/nir.c */
+void
+grate_nir_fs_fold_decal_sums(struct nir_shader *s);
 
 struct grate_fp_shader {
    struct list_head fp_instructions;
