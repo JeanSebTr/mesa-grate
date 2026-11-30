@@ -1,0 +1,33 @@
+# A value read again after a special function of it (RCP, SQRT, FRC): the
+# SFU leaves its result in the register it read.
+[require]
+GL ES >= 2.0
+GLSL ES >= 1.00
+
+[vertex shader]
+#version 100
+attribute vec4 piglit_vertex;
+varying float v;
+void main()
+{
+	gl_Position = piglit_vertex;
+	/* 0.75 at the left edge, 1.75 at the right */
+	v = piglit_vertex.x * 0.5 + 1.25;
+}
+
+[fragment shader]
+#version 100
+precision mediump float;
+varying float v;
+void main()
+{
+	gl_FragColor = vec4(v - 1.0 / v, v - sqrt(v), v - fract(v), 2.0) * 0.25 + 0.5;
+}
+
+[test]
+clear color 0.0 0.0 1.0 1.0
+clear
+draw rect -1 -1 2 2
+# v = 0.852 and 1.652
+relative probe rgba (0.1, 0.5) (0.42, 0.482, 0.5, 1.0)
+relative probe rgba (0.9, 0.5) (0.762, 0.592, 0.75, 1.0)
