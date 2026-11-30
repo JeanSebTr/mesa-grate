@@ -163,6 +163,9 @@ struct drm_tegra {
 	struct list_head channels;
 	uint32_t channel_serial;
 	simple_mtx_t channel_lock;
+	/* channel UAPI: the syncpoint the 2D channels share, and how many do */
+	uint32_t syncpt_2d;
+	unsigned int syncpt_2d_users;
 
 #ifndef NDEBUG
 	bool debug_bo;
