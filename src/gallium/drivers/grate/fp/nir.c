@@ -2125,6 +2125,14 @@ emit_alu(struct comp *c, nir_alu_instr *alu)
 /* ------------------------------------------------------------------ */
 /* intrinsics, textures, output */
 
+/* a constant offset: a float, as every integer NIR knows the type of is
+ * after nir_lower_int_to_float() */
+static unsigned
+const_offset(nir_src src)
+{
+   return (unsigned)nir_src_as_float(src);
+}
+
 static void
 emit_intrinsic(struct comp *c, nir_intrinsic_instr *intr)
 {
@@ -2146,9 +2154,9 @@ emit_intrinsic(struct comp *c, nir_intrinsic_instr *intr)
          return;
       }
       unsigned dword = intr->intrinsic == nir_intrinsic_load_ubo_vec4 ?
-         (nir_intrinsic_base(intr) + nir_src_as_uint(intr->src[1])) * 4 +
+         (nir_intrinsic_base(intr) + const_offset(intr->src[1])) * 4 +
             nir_intrinsic_component(intr) :
-         nir_src_as_uint(intr->src[1]) / 4;
+         const_offset(intr->src[1]) / 4;
       for (unsigned k = 0; k < intr->def.num_components; k++)
          *def_val(c, &intr->def, k) =
             uniform_val(c, GRATE_FP_UNIFORM_CB(dword + k));
@@ -3850,7 +3858,7 @@ zero_derivatives_instr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    return true;
 }
 
-/* scalar, boolean-free, branch-free SSA for grate_nir_to_fp() */
+/* scalar, integer-free, boolean-free, branch-free SSA for grate_nir_to_fp() */
 void
 grate_nir_fs_lower(nir_shader *s)
 {
@@ -3876,6 +3884,22 @@ grate_nir_fs_lower(nir_shader *s)
       NIR_PASS(progress, s, nir_opt_algebraic);
       NIR_PASS(progress, s, nir_opt_constant_folding);
       NIR_PASS(progress, s, nir_opt_dead_cf);
+   } while (progress);
+   /*
+    * The integers that are left (a float to int conversion, the index
+    * compares of an array indexed with it) as floats: ftrunc and compares,
+    * and ftrunc as selects on the fraction. The constant offsets of loads
+    * and stores become floats too, see const_offset(). ftrunc takes a few
+    * rounds: selects on floor, floor as a subtraction of the fraction,
+    * the subtraction as an add.
+    */
+   NIR_PASS(_, s, nir_lower_int_to_float);
+   do {
+      progress = false;
+      NIR_PASS(progress, s, nir_opt_algebraic);
+      NIR_PASS(progress, s, nir_opt_constant_folding);
+      NIR_PASS(progress, s, nir_opt_copy_prop);
+      NIR_PASS(progress, s, nir_opt_dce);
    } while (progress);
    /*
     * After flattening the ifs, their conditions become selects too. Keep

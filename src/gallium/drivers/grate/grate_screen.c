@@ -233,8 +233,13 @@ grate_init_shader_caps(struct pipe_screen *pscreen)
    .max_unroll_iterations = 32, \
    .no_integers = true
 
-static const nir_shader_compiler_options grate_nir_options = {
+/* the fragment units round with the fraction (FRC) only */
+static const nir_shader_compiler_options grate_nir_fs_options = {
    GRATE_NIR_OPTIONS,
+   .lower_ffloor = true,
+   .lower_fceil = true,
+   .lower_ftrunc = true,
+   .lower_fround_even = true,
 };
 
 /* the VP has no square root (1 / RSQ), and only floor to round with */
@@ -460,7 +465,7 @@ grate_screen_create(int fd)
    screen->base.fence_get_fd = grate_screen_fence_get_fd;
 
    for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
-      screen->base.nir_options[i] = &grate_nir_options;
+      screen->base.nir_options[i] = &grate_nir_fs_options;
    screen->base.nir_options[MESA_SHADER_VERTEX] = &grate_nir_vs_options;
 
    grate_init_screen_caps(&screen->base);
