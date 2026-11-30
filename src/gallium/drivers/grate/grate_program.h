@@ -21,18 +21,28 @@ struct grate_vertex_shader_state {
    int num_immediates;
 };
 
+/*
+ * What one blend mode's compile produced: one program per pass (see
+ * fp/nir.c) and what the draw code needs to run each. Blending takes room
+ * in the last pass, so two modes of one shader can be different programs,
+ * with different passes, uniform tables, linking and spill slots.
+ */
+struct grate_fs_variant {
+   struct grate_shader_blob blobs[GRATE_FP_MAX_SEGMENTS];
+   struct grate_fp_info info[GRATE_FP_MAX_SEGMENTS];
+   int num_segments; /* 0: not compiled yet */
+};
+
 struct grate_fragment_shader_state {
    struct pipe_shader_state base;
-   /* per blend mode, one program per pass (see fp/nir.c) */
-   struct grate_shader_blob variants[GRATE_BLEND_COUNT][GRATE_FP_MAX_SEGMENTS];
-   struct grate_fp_info info[GRATE_FP_MAX_SEGMENTS];
-   int num_segments;
-   struct nir_shader *nir; /* NIR compiler path, else base.tokens */
+   struct grate_fs_variant variants[GRATE_BLEND_COUNT];
+   struct nir_shader *nir;
 };
 
 struct grate_context;
 
-const struct grate_shader_blob *
+/* the bound fragment shader's programs for the bound blend state */
+const struct grate_fs_variant *
 grate_fs_variant(struct grate_context *context);
 
 void
