@@ -18,6 +18,7 @@ doesn't have yet: `shader_runner-blend.patch` adds `enable GL_BLEND` and
   texture x colour, src-over blending).
 - `alu-*`, `sfu-*`: ALU operations, modifiers, select, and the MFU special
   functions.
+- `sfu-source`: a value read again after a special function of it.
 - `fragcoord*`: `gl_FragCoord`, and rounded-rect distance maths on it.
 - `chain-blend`: a 62-operation chain, one pass alone and two when blended
   (blending takes room in the last pass): the blended draw has its own

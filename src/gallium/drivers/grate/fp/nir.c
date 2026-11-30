@@ -1798,11 +1798,29 @@ abs_(struct fp_alu_src_operand s)
 }
 
 /* SFU in its own batch: MFU computes op(reg) into an R0-R3 register */
+/* whether a later instruction reads v (false for a temporary) */
+static bool
+read_later(struct comp *c, struct val *v)
+{
+   if (v < c->vals || v >= c->vals + c->num_defs * NIR_MAX_VEC_COMPONENTS)
+      return false;
+   unsigned i = v - c->vals;
+   nir_def *def = c->defs[i / NIR_MAX_VEC_COMPONENTS];
+   return def && next_use_comp(def, i % NIR_MAX_VEC_COMPONENTS,
+                               c->cur_index) != UINT_MAX;
+}
+
 static void
 emit_sfu(struct comp *c, struct val *dst, enum fp_sfu_op op, struct val *src)
 {
-   if (src->kind != VAL_ROW || src->fx10 || src->index > 3) {
-      /* the SFU reads an R0-R3 register: copy into one first */
+   /*
+    * The SFU reads an R0-R3 register, and leaves its result in it
+    * (measured: after RCP, RSQ, SQRT, LG2 or FRC of a register, v - op(v)
+    * reads 0 from it; after PREEX2 it isn't v either). A source that isn't
+    * in one, or that is read again later, is copied into one first.
+    */
+   if (src->kind != VAL_ROW || src->fx10 || src->index > 3 ||
+       (src != dst && read_later(c, src))) {
       struct val tmp = {
          .kind = VAL_ROW, .index = alloc_reg(c, 0, 3),
          .def = c->num_batches, .last = c->num_batches + 1,
