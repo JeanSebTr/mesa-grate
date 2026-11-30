@@ -189,7 +189,9 @@ grate_init_shader_caps(struct pipe_screen *pscreen)
    caps->max_const_buffer0_size = 1024;
    caps->max_const_buffers = 1;
    caps->max_temps = 64 * 4; /* 64 vec4s */
-   caps->indirect_const_addr = true; /* can index constant registers */
+   /* the VP can index constant registers, the compiler doesn't yet: Mesa
+    * turns a computed index into selects */
+   caps->indirect_const_addr = false;
    caps->tgsi_sqrt_supported = true;
    caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
 
@@ -213,23 +215,35 @@ grate_init_shader_caps(struct pipe_screen *pscreen)
 }
 
 /* What the state tracker lowers before grate compiles the NIR. */
+#define GRATE_NIR_OPTIONS \
+   .fuse_ffma32 = true, \
+   .lower_bitops = true, \
+   .lower_extract_byte = true, \
+   .lower_extract_word = true, \
+   .lower_fdiv = true, \
+   .lower_insert_byte = true, \
+   .lower_insert_word = true, \
+   .lower_fdph = true, \
+   .lower_flrp32 = true, \
+   .lower_fmod = true, \
+   .lower_fpow = true, \
+   .lower_uniforms_to_ubo = true, \
+   .force_indirect_unrolling = nir_var_all, \
+   .force_indirect_unrolling_sampler = true, \
+   .max_unroll_iterations = 32, \
+   .no_integers = true
+
 static const nir_shader_compiler_options grate_nir_options = {
-   .fuse_ffma32 = true,
-   .lower_bitops = true,
-   .lower_extract_byte = true,
-   .lower_extract_word = true,
-   .lower_fdiv = true,
-   .lower_insert_byte = true,
-   .lower_insert_word = true,
-   .lower_fdph = true,
-   .lower_flrp32 = true,
-   .lower_fmod = true,
-   .lower_fpow = true,
-   .lower_uniforms_to_ubo = true,
-   .force_indirect_unrolling = nir_var_all,
-   .force_indirect_unrolling_sampler = true,
-   .max_unroll_iterations = 32,
-   .no_integers = true,
+   GRATE_NIR_OPTIONS,
+};
+
+/* the VP has no square root (1 / RSQ), and only floor to round with */
+static const nir_shader_compiler_options grate_nir_vs_options = {
+   GRATE_NIR_OPTIONS,
+   .lower_fsqrt = true,
+   .lower_fceil = true,
+   .lower_ftrunc = true,
+   .lower_fround_even = true,
 };
 
 
@@ -447,6 +461,7 @@ grate_screen_create(int fd)
 
    for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
       screen->base.nir_options[i] = &grate_nir_options;
+   screen->base.nir_options[MESA_SHADER_VERTEX] = &grate_nir_vs_options;
 
    grate_init_screen_caps(&screen->base);
    /* sync files of job fences: the channel UAPI's syncobjs */
