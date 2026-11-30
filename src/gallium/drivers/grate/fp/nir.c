@@ -3818,6 +3818,7 @@ grate_nir_fs_lower(nir_shader *s)
    /* sample textures and compute values late, next to their users */
    NIR_PASS(_, s, nir_opt_move, nir_move_tex_sample | nir_move_alu |
             nir_move_copies | nir_move_comparisons | nir_move_load_input);
+   grate_nir_fs_fold_decal_sums(s);
    nir_sweep(s);
 }
 
@@ -4168,8 +4169,8 @@ fold_decal_sum(nir_builder *b, nir_alu_instr *alu, void *data)
 
 DEBUG_GET_ONCE_BOOL_OPTION(decal_fold, "GRATE_DECAL_FOLD", true)
 
-static void
-fold_decal_sums(nir_shader *s)
+void
+grate_nir_fs_fold_decal_sums(nir_shader *s)
 {
    if (!debug_get_option_decal_fold())
       return;
@@ -4332,8 +4333,6 @@ grate_nir_to_fp(struct grate_fp_shader *fps, int *num_segments, nir_shader *s,
                 bool blended, const char **error)
 {
    const char *err = NULL;
-
-   fold_decal_sums(s);
 
    /*
     * One row without spilling first: every order. Then, with spilling,
