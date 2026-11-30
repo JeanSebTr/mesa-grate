@@ -22,6 +22,9 @@ doesn't have yet: `shader_runner-blend.patch` adds `enable GL_BLEND` and
 - `chain-blend`: a 62-operation chain, one pass alone and two when blended
   (blending takes room in the last pass): the blended draw has its own
   passes, uniform table and spill slots.
+- `coord-shared`: a texture coordinate whose x and y share a per-pixel
+  term, for the orders that compute the two side by side.
+- `decal-same-texel`: two decal taps of one texel, summed.
 - `uniform-array`: a blur-sized uniform array (16 weights), spilled.
 - `texture-sum-*`: texture taps summed, more live values than the four
   row registers: register spilling to render targets.

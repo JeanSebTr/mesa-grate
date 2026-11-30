@@ -4182,6 +4182,8 @@ fold_decal_sum(nir_builder *b, nir_alu_instr *alu, void *data)
 
    /* the taps go where their values are: all in the sum's block */
    nir_block *block = alu->instr.block;
+   if (nir_def_instr(d->border.def)->block != block)
+      return false;
    for (int i = 0; i < d->n; i++) {
       if (d->tap[i].step->block != block ||
           nir_def_instr(d->tap[i].t.def)->block != block)
@@ -4192,14 +4194,18 @@ fold_decal_sum(nir_builder *b, nir_alu_instr *alu, void *data)
    }
 
    /*
-    * Each tap right after the last of its values (its texel, as a rule), in
-    * program order, so that the texel dies there; the border's share
-    * (uniform) goes in at the end, where all the kernel weights are loaded.
+    * Each tap right after the last of the values it reads (its texel, as a
+    * rule), in program order, so that the texel dies there; the border's
+    * share (uniform) goes in at the end, where all the kernel weights are
+    * loaded. A tap reads its texel, fractions and weight, the border colour
+    * and the sum of the taps before it.
     */
    nir_function_impl *impl = nir_cf_node_get_function(&alu->instr.block->cf_node);
    nir_index_instrs(impl);
    for (int i = 0; i < d->n; i++) {
-      nir_instr *last = nir_def_instr(d->tap[i].t.def);
+      nir_instr *last = nir_def_instr(d->border.def);
+      if (nir_def_instr(d->tap[i].t.def)->index > last->index)
+         last = nir_def_instr(d->tap[i].t.def);
       for (int j = 0; j < d->tap[i].nf; j++) {
          nir_instr *in = nir_def_instr(d->tap[i].f[j].def);
          if (in->index > last->index)
@@ -4219,7 +4225,12 @@ fold_decal_sum(nir_builder *b, nir_alu_instr *alu, void *data)
       }
    nir_def *acc = NULL;
    for (int i = 0; i < d->n; i++) {
-      b->cursor = nir_after_instr(d->tap[i].step);
+      /* the taps are in the order of their last values: one whose last
+       * value is the previous tap's too goes after that tap, not before */
+      if (i && d->tap[i].step == d->tap[i - 1].step)
+         b->cursor = nir_after_instr(nir_def_instr(acc));
+      else
+         b->cursor = nir_after_instr(d->tap[i].step);
       nir_def *w = nir_fadd_imm(b, nir_fneg(b, nir_mov_scalar(b, d->tap[i].f[0])), 1.0);
       for (int j = 1; j < d->tap[i].nf; j++)
          w = nir_ffma(b, nir_fneg(b, nir_mov_scalar(b, d->tap[i].f[j])), w, w);
