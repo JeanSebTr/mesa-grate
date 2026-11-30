@@ -25,6 +25,8 @@ doesn't have yet: `shader_runner-blend.patch` adds `enable GL_BLEND` and
 - `coord-shared`: a texture coordinate whose x and y share a per-pixel
   term, for the orders that compute the two side by side.
 - `decal-same-texel`: two decal taps of one texel, summed.
+- `vs-sqrt-ceil`, `vs-uniform-index`: vertex shader operations lowered for
+  the vertex unit (square root, ceil, a computed uniform array index).
 - `uniform-array`: a blur-sized uniform array (16 weights), spilled.
 - `texture-sum-*`: texture taps summed, more live values than the four
   row registers: register spilling to render targets.

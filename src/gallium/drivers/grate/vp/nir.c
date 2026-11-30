@@ -471,6 +471,14 @@ output_index(struct vp_comp *c, unsigned location)
    return c->output_of_location[location];
 }
 
+/* a constant offset: a float, as every integer NIR knows the type of is after
+ * nir_lower_int_to_float() */
+static unsigned
+const_index(nir_src src)
+{
+   return (unsigned)nir_src_as_float(src);
+}
+
 static void
 emit_intrinsic(struct vp_comp *c, nir_intrinsic_instr *intr, unsigned now)
 {
@@ -482,7 +490,7 @@ emit_intrinsic(struct vp_comp *c, nir_intrinsic_instr *intr, unsigned now)
       }
       struct val *v = def_val(c, &intr->def);
       v->kind = VAL_ATTRIB;
-      v->index = nir_intrinsic_base(intr) + nir_src_as_uint(intr->src[0]);
+      v->index = nir_intrinsic_base(intr) + const_index(intr->src[0]);
       for (unsigned k = 0; k < 4; k++)
          v->comp[k] = MIN2(nir_intrinsic_component(intr) + k, 3);
       return;
@@ -493,7 +501,7 @@ emit_intrinsic(struct vp_comp *c, nir_intrinsic_instr *intr, unsigned now)
          fail(c, "indirect uniform");
          return;
       }
-      unsigned offset = nir_src_as_uint(intr->src[1]);
+      unsigned offset = const_index(intr->src[1]);
       struct val *v = def_val(c, &intr->def);
       v->kind = VAL_UNIFORM;
       v->index = offset / 16;
@@ -515,7 +523,7 @@ emit_intrinsic(struct vp_comp *c, nir_intrinsic_instr *intr, unsigned now)
       struct val *v = def_val(c, &intr->def);
       unsigned first = nir_intrinsic_component(intr);
       v->kind = VAL_UNIFORM;
-      v->index = nir_intrinsic_base(intr) + nir_src_as_uint(intr->src[1]);
+      v->index = nir_intrinsic_base(intr) + const_index(intr->src[1]);
       if (first + intr->def.num_components > 4 || v->index >= vp_num_consts_max) {
          fail(c, "unsupported uniform load");
          return;
@@ -530,7 +538,7 @@ emit_intrinsic(struct vp_comp *c, nir_intrinsic_instr *intr, unsigned now)
          fail(c, "indirect output");
          return;
       }
-      int o = output_index(c, sem.location + nir_src_as_uint(intr->src[1]));
+      int o = output_index(c, sem.location + const_index(intr->src[1]));
       unsigned first = nir_intrinsic_component(intr);
       unsigned mask = nir_intrinsic_write_mask(intr);
       nir_def *src = intr->src[0].ssa;
@@ -674,7 +682,7 @@ plan_output(struct vp_comp *c, nir_intrinsic_instr *intr)
        !nir_src_is_const(intr->src[1]))
       return;
    nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-   int o = output_index(c, sem.location + nir_src_as_uint(intr->src[1]));
+   int o = output_index(c, sem.location + const_index(intr->src[1]));
    unsigned first = nir_intrinsic_component(intr);
    unsigned mask = nir_intrinsic_write_mask(intr);
    nir_def *src = intr->src[0].ssa;
@@ -740,7 +748,7 @@ vectorize_filter(const nir_instr *instr, const void *data)
    return scalar_op_filter(instr, data) ? 1 : 4;
 }
 
-/* branch-free SSA with float booleans for grate_nir_to_vp() */
+/* branch-free, integer-free SSA with float booleans for grate_nir_to_vp() */
 void
 grate_nir_vs_lower(nir_shader *s)
 {
@@ -766,6 +774,12 @@ grate_nir_vs_lower(nir_shader *s)
       /* components nothing reads aren't computed */
       NIR_PASS(progress, s, nir_opt_shrink_vectors, true);
    } while (progress);
+   /* the integers that are left (a float to int conversion, the index
+    * compares of an array indexed with it) as floats: ftrunc and compares,
+    * and ftrunc as selects and floors. The constant offsets of loads and
+    * stores become floats too, see const_index(). */
+   NIR_PASS(_, s, nir_lower_int_to_float);
+   NIR_PASS(_, s, nir_opt_algebraic);
    NIR_PASS(_, s, nir_lower_bool_to_float, true);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, scalar_op_filter, NULL);
    NIR_PASS(_, s, nir_opt_algebraic);
@@ -811,8 +825,8 @@ grate_nir_to_vp(struct grate_vp_shader *vp, nir_shader *s, const char **error)
              !nir_src_is_const(intr->src[1]))
             continue;
          unsigned reg = intr->intrinsic == nir_intrinsic_load_ubo ?
-                        nir_src_as_uint(intr->src[1]) / 16 :
-                        nir_intrinsic_base(intr) + nir_src_as_uint(intr->src[1]);
+                        const_index(intr->src[1]) / 16 :
+                        nir_intrinsic_base(intr) + const_index(intr->src[1]);
          vp->num_consts = MAX2(vp->num_consts, (int)MIN2(reg + 1, 256));
       }
    }
