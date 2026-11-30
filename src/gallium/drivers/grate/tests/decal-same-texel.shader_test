@@ -1,0 +1,46 @@
+# Two decal taps (a texel pulled towards a border colour) of the same texel:
+# both go right after it, and the second tap's sum reads the first tap's,
+# so it must come after it.
+[require]
+GL ES >= 2.0
+GLSL ES >= 1.00
+
+[vertex shader]
+#version 100
+attribute vec4 piglit_vertex;
+varying vec2 v;
+void main()
+{
+	gl_Position = piglit_vertex;
+	v = piglit_vertex.xy * 0.5 + 0.5;
+}
+
+[fragment shader]
+#version 100
+precision mediump float;
+varying vec2 v;
+uniform sampler2D tex;
+uniform vec4 border;
+uniform vec2 edge;
+uniform vec4 w;
+void main()
+{
+	vec4 t = texture2D(tex, v * w.zw);
+	vec4 a = mix(t, border, edge.x);
+	vec4 b = mix(t, border, edge.y);
+	gl_FragColor = w.x * a + w.y * b;
+}
+
+[test]
+texture rgbw 0 (8, 8)
+uniform int tex 0
+uniform vec4 border 0.0 0.0 0.0 1.0
+uniform vec2 edge 0.5 0.0
+uniform vec4 w 0.5 0.25 1.0 1.0
+clear color 0.0 0.0 1.0 1.0
+clear
+draw rect -1 -1 2 2
+# red: half of it halved towards the border, and a quarter of it
+relative probe rgba (0.25, 0.25) (0.5, 0.0, 0.0, 0.75)
+# white
+relative probe rgba (0.75, 0.75) (0.5, 0.5, 0.5, 0.75)
