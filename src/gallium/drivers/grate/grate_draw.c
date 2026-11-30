@@ -420,8 +420,7 @@ grate_draw_vbo(struct pipe_context *pcontext,
     * other's handed-over values, so each triangle then goes through all
     * passes before the next one (lists and strips; others aren't split).
     */
-   struct grate_fragment_shader_state *fs = context->fshader;
-   int passes = fs ? fs->num_segments : 1;
+   int passes = context->fshader ? grate_fs_variant(context)->num_segments : 1;
    bool split = passes > 1 && context->blend &&
                 context->blend->rt[0].blend_enable &&
                 (info->mode == MESA_PRIM_TRIANGLES ||

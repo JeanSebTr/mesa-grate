@@ -1,0 +1,101 @@
+# A program that fits one pass alone, and needs two with the room blending
+# takes in the last one: the blended draw must use the blended program's
+# passes, uniforms and spill slots, not the unblended program's.
+[require]
+GL ES >= 2.0
+GLSL ES >= 1.00
+
+[vertex shader]
+#version 100
+attribute vec4 piglit_vertex;
+varying vec2 v;
+void main()
+{
+	gl_Position = piglit_vertex;
+	v = piglit_vertex.xy * vec2(0.5, 0.25) + 0.5;
+}
+
+[fragment shader]
+#version 100
+precision mediump float;
+varying vec2 v;
+uniform float b;
+void main()
+{
+	/* x * y + b, again and again: b / (1 - y) whatever x started as */
+	float x = v.x;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	x = x * v.y + b;
+	gl_FragColor = vec4(x, 0.0, 0.0, 0.5);
+}
+
+[test]
+uniform float b 0.125
+clear color 0.0 0.0 1.0 1.0
+clear
+enable GL_BLEND
+blend func GL_ONE GL_ONE_MINUS_SRC_ALPHA
+draw rect -1 -1 2 2
+relative probe rgba (0.25, 0.25) (0.2, 0.0, 0.5, 1.0)
+relative probe rgba (0.75, 0.5) (0.25, 0.0, 0.5, 1.0)
+relative probe rgba (0.5, 0.75) (0.333, 0.0, 0.5, 1.0)

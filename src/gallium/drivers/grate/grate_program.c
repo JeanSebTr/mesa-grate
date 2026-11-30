@@ -131,9 +131,8 @@ grate_fs_cache_key(struct grate_context *context,
 }
 
 static bool
-grate_fs_cache_load(struct grate_context *context,
-                    struct grate_fragment_shader_state *fs,
-                    enum grate_blend_mode mode, const cache_key key)
+grate_fs_cache_load(struct grate_context *context, struct grate_fs_variant *v,
+                    bool report, const cache_key key)
 {
    struct disk_cache *cache = grate_screen(context->base.screen)->disk_cache;
    size_t size;
@@ -146,14 +145,13 @@ grate_fs_cache_load(struct grate_context *context,
    int num_segments = blob_read_uint32(&r);
    bool supported = blob_read_uint32(&r);
    struct grate_shader_blob blobs[GRATE_FP_MAX_SEGMENTS] = { 0 };
-   struct grate_fp_info info[GRATE_FP_MAX_SEGMENTS];
    bool ok = num_segments >= 1 && num_segments <= GRATE_FP_MAX_SEGMENTS;
    for (int i = 0; ok && i < num_segments; i++) {
       blobs[i].num_commands = blob_read_uint32(&r);
       blobs[i].commands = MALLOC(blobs[i].num_commands * sizeof(uint32_t));
       blob_copy_bytes(&r, blobs[i].commands,
                       blobs[i].num_commands * sizeof(uint32_t));
-      blob_copy_bytes(&r, &info[i], sizeof(info[i]));
+      blob_copy_bytes(&r, &v->info[i], sizeof(v->info[i]));
    }
    ok &= !r.overrun;
    free(data);
@@ -163,56 +161,50 @@ grate_fs_cache_load(struct grate_context *context,
          FREE(blobs[i].commands);
       return false;
    }
-   if (!supported && mode == GRATE_BLEND_NONE)
+   if (!supported && report)
       fprintf(stderr, "grate: fragment shader not supported (cached)\n");
-   for (int i = 0; i < num_segments; i++) {
-      fs->variants[mode][i] = blobs[i];
-      if (mode == GRATE_BLEND_NONE)
-         fs->info[i] = info[i];
-   }
-   if (mode == GRATE_BLEND_NONE)
-      fs->num_segments = num_segments;
+   for (int i = 0; i < num_segments; i++)
+      v->blobs[i] = blobs[i];
+   v->num_segments = num_segments;
    return true;
 }
 
 static void
 grate_fs_cache_store(struct grate_context *context,
-                     struct grate_fragment_shader_state *fs,
-                     enum grate_blend_mode mode, const cache_key key,
-                     int num_segments, const struct grate_fp_info *info,
+                     const struct grate_fs_variant *v, const cache_key key,
                      bool supported)
 {
    struct disk_cache *cache = grate_screen(context->base.screen)->disk_cache;
    struct blob b;
    blob_init(&b);
-   blob_write_uint32(&b, num_segments);
+   blob_write_uint32(&b, v->num_segments);
    blob_write_uint32(&b, supported);
-   for (int i = 0; i < num_segments; i++) {
-      const struct grate_shader_blob *sb = &fs->variants[mode][i];
+   for (int i = 0; i < v->num_segments; i++) {
+      const struct grate_shader_blob *sb = &v->blobs[i];
       blob_write_uint32(&b, sb->num_commands);
       blob_write_bytes(&b, sb->commands, sb->num_commands * sizeof(uint32_t));
-      blob_write_bytes(&b, &info[i], sizeof(info[i]));
+      blob_write_bytes(&b, &v->info[i], sizeof(v->info[i]));
    }
    if (!b.out_of_memory)
       disk_cache_put(cache, key, b.data, b.size, NULL);
    blob_finish(&b);
 }
 
-static bool
+static void
 grate_fs_compile(struct grate_context *context,
                  struct grate_fragment_shader_state *fs,
                  enum grate_blend_mode mode)
 {
    struct disk_cache *cache = grate_screen(context->base.screen)->disk_cache;
+   struct grate_fs_variant *v = &fs->variants[mode];
    struct grate_fp_shader fps[GRATE_FP_MAX_SEGMENTS];
-   struct grate_fp_info info[GRATE_FP_MAX_SEGMENTS];
    int num_segments = 1;
    cache_key key;
 
    if (cache) {
       grate_fs_cache_key(context, fs, mode, key);
-      if (grate_fs_cache_load(context, fs, mode, key))
-         return true;
+      if (grate_fs_cache_load(context, v, mode == GRATE_BLEND_NONE, key))
+         return;
    }
 
    const char *error = NULL;
@@ -228,18 +220,13 @@ grate_fs_compile(struct grate_context *context,
    grate_fp_append_blend(&fps[num_segments - 1], mode);
 
    for (int i = 0; i < num_segments; i++) {
-      info[i] = fps[i].info;
-      grate_fs_build_blob(context, &fps[i], &fs->variants[mode][i]);
-      if (mode == GRATE_BLEND_NONE)
-         fs->info[i] = info[i];
+      v->info[i] = fps[i].info;
+      grate_fs_build_blob(context, &fps[i], &v->blobs[i]);
    }
-   if (mode == GRATE_BLEND_NONE)
-      fs->num_segments = num_segments;
+   v->num_segments = num_segments;
 
    if (cache)
-      grate_fs_cache_store(context, fs, mode, key, num_segments, info,
-                           supported);
-   return true;
+      grate_fs_cache_store(context, v, key, supported);
 }
 
 static void
@@ -391,11 +378,7 @@ grate_create_fs_state(struct pipe_context *pcontext,
    if (grate_debug & GRATE_DEBUG_FS)
       nir_print_shader(so->nir, stderr);
 
-   if (!grate_fs_compile(context, so, GRATE_BLEND_NONE)) {
-      ralloc_free(so->nir);
-      FREE(so);
-      return NULL;
-   }
+   grate_fs_compile(context, so, GRATE_BLEND_NONE);
    return so;
 }
 
@@ -431,17 +414,17 @@ grate_blend_mode(const struct pipe_blend_state *blend)
    return GRATE_BLEND_NONE;
 }
 
-const struct grate_shader_blob *
+const struct grate_fs_variant *
 grate_fs_variant(struct grate_context *context)
 {
    struct grate_fragment_shader_state *fs = context->fshader;
    enum grate_blend_mode mode =
       context->blend ? grate_blend_mode(context->blend) : GRATE_BLEND_NONE;
 
-   if (!fs->variants[mode][0].commands)
+   if (!fs->variants[mode].num_segments)
       grate_fs_compile(context, fs, mode);
 
-   return &fs->variants[mode][context->fs_pass];
+   return &fs->variants[mode];
 }
 
 static void
@@ -457,7 +440,7 @@ grate_delete_fs_state(struct pipe_context *pcontext, void *so)
 
    for (int i = 0; i < GRATE_BLEND_COUNT; i++)
       for (int j = 0; j < GRATE_FP_MAX_SEGMENTS; j++)
-         FREE(fs->variants[i][j].commands);
+         FREE(fs->variants[i].blobs[j].commands);
    ralloc_free(fs->nir);
    FREE(so);
 }
