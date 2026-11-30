@@ -112,9 +112,22 @@ grate_stream_destroy(struct grate_stream *stream)
    free(stream->bos);
 }
 
-/* Wait for the oldest submitted job, then release what it held. */
+/* how long a job may run before it is given up on: longer than the kernel
+ * lets one run before it cancels it */
+#define GRATE_STREAM_JOB_TIMEOUT_MS 15000
+
+/*
+ * Release what the oldest submitted job holds once it has completed. With
+ * wait, wait for it first; without, return -EAGAIN if it is still running.
+ *
+ * The BO cache takes a BO nobody references for idle, so a job's BOs are
+ * only unreferenced once the job is known to be over. If that can't be
+ * established (the wait fails, or the job outlives even the kernel's own
+ * timeout), the job is dropped as it is, with its references: those BOs
+ * leak instead of being handed out while the hardware may still use them.
+ */
 static int
-grate_stream_retire(struct grate_stream *stream, unsigned long timeout)
+grate_stream_retire(struct grate_stream *stream, bool wait)
 {
    struct grate_inflight_job *oldest = &stream->inflight[0];
    int result = 0;
@@ -123,17 +136,22 @@ grate_stream_retire(struct grate_stream *stream, unsigned long timeout)
       return 0;
 
    if (oldest->fence) {
-      result = drm_tegra_fence_wait_timeout(oldest->fence, timeout);
-      if (result == -EAGAIN && !timeout)
+      result = drm_tegra_fence_wait_timeout(oldest->fence,
+                                            wait ? GRATE_STREAM_JOB_TIMEOUT_MS : 0);
+      if (result == -EAGAIN && !wait)
          return result; /* still running */
       if (result != 0)
-         ErrorMsg("drm_tegra_fence_wait_timeout() failed %d\n", result);
+         ErrorMsg("drm_tegra_fence_wait_timeout() failed %d, leaking the job and its %u BOs\n",
+                  result, oldest->num_bos);
       drm_tegra_fence_free(oldest->fence);
    }
 
-   drm_tegra_job_free(oldest->job);
-   for (unsigned i = 0; i < oldest->num_bos; i++)
-      drm_tegra_bo_unref(oldest->bos[i]);
+   if (result == 0) {
+      /* the job's own command buffers are BOs too on the legacy UAPI */
+      drm_tegra_job_free(oldest->job);
+      for (unsigned i = 0; i < oldest->num_bos; i++)
+         drm_tegra_bo_unref(oldest->bos[i]);
+   }
    free(oldest->bos);
 
    stream->num_inflight--;
@@ -189,10 +207,10 @@ grate_stream_submit(struct grate_stream *stream)
    }
 
    /* release the jobs that are done, and make room for this one */
-   while (stream->num_inflight && grate_stream_retire(stream, 0) == 0)
+   while (stream->num_inflight && grate_stream_retire(stream, false) == 0)
       ;
    if (stream->num_inflight == GRATE_STREAM_MAX_INFLIGHT)
-      grate_stream_retire(stream, 1000);
+      grate_stream_retire(stream, true);
 
    slot = &stream->inflight[stream->num_inflight++];
    slot->job = stream->job;
@@ -258,7 +276,7 @@ grate_stream_finish(struct grate_stream *stream)
    int result = 0;
 
    while (stream->num_inflight)
-      if (grate_stream_retire(stream, 1000))
+      if (grate_stream_retire(stream, true))
          result = -1;
 
    return result;
