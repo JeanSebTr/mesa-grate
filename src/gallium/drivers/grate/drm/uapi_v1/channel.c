@@ -50,16 +50,14 @@ static int drm_tegra_channel_setup(struct drm_tegra_channel *channel)
 }
 
 /*
- * The channel UAPI: a channel context on the engine, and a syncpoint of our
- * own for its jobs. Fails with -ENOTTY (or -EINVAL on older kernels) when the
- * kernel doesn't offer it.
+ * The channel UAPI: a channel context on the engine. Its jobs need a
+ * syncpoint, see drm_tegra_channel_syncpt(). Fails with -ENOTTY (or -EINVAL
+ * on older kernels) when the kernel doesn't offer it.
  */
 static int drm_tegra_channel_open_uapi(struct drm_tegra_channel *channel)
 {
 	struct drm_tegra *drm = channel->drm;
 	struct drm_tegra_channel_open open_args;
-	struct drm_tegra_channel_close close_args;
-	struct drm_tegra_syncpoint_allocate sp_args;
 	int err;
 
 	memset(&open_args, 0, sizeof(open_args));
@@ -69,17 +67,7 @@ static int drm_tegra_channel_open_uapi(struct drm_tegra_channel *channel)
 	if (err < 0)
 		return err;
 
-	memset(&sp_args, 0, sizeof(sp_args));
-	err = drm_tegra_ioctl(drm->fd, DRM_IOCTL_TEGRA_SYNCPOINT_ALLOCATE, &sp_args);
-	if (err < 0) {
-		memset(&close_args, 0, sizeof(close_args));
-		close_args.context = open_args.context;
-		drm_tegra_ioctl(drm->fd, DRM_IOCTL_TEGRA_CHANNEL_CLOSE, &close_args);
-		return err;
-	}
-
 	channel->context = open_args.context;
-	channel->syncpt = sp_args.id;
 	channel->channel_uapi = true;
 
 	simple_mtx_lock(&drm->channel_lock);
@@ -88,6 +76,50 @@ static int drm_tegra_channel_open_uapi(struct drm_tegra_channel *channel)
 	simple_mtx_unlock(&drm->channel_lock);
 
 	return 0;
+}
+
+/*
+ * The syncpoint of the channel's jobs. With the channel UAPI syncpoints are
+ * ours to allocate, and scarce: Tegra20 has 32 for the whole system, devices
+ * included. So a channel only takes one when its first job is created, and
+ * the 2D channels of a screen share one.
+ *
+ * Sharing keeps fences in order: the kernel gives a job its syncpoint value
+ * and queues it in one step, per engine. But when a job times out, the
+ * kernel locks its syncpoint and cancels the jobs queued on it, so sharing
+ * widens a hang to every channel that shares: fine for 2D's fills and
+ * copies, not for 3D, where a channel keeps a syncpoint of its own.
+ */
+int drm_tegra_channel_syncpt(struct drm_tegra_channel *channel, uint32_t *id)
+{
+	struct drm_tegra *drm = channel->drm;
+	bool shared = channel->class == HOST1X_CLASS_GR2D;
+	struct drm_tegra_syncpoint_allocate args;
+	int err = 0;
+
+	if (!channel->channel_uapi || channel->syncpt) {
+		*id = channel->syncpt;
+		return 0;
+	}
+
+	simple_mtx_lock(&drm->channel_lock);
+	if (!shared || !drm->syncpt_2d_users) {
+		memset(&args, 0, sizeof(args));
+		err = drm_tegra_ioctl(drm->fd,
+				      DRM_IOCTL_TEGRA_SYNCPOINT_ALLOCATE, &args);
+		if (err == 0 && shared)
+			drm->syncpt_2d = args.id;
+		else if (err == 0)
+			channel->syncpt = args.id;
+	}
+	if (err == 0 && shared) {
+		drm->syncpt_2d_users++;
+		channel->syncpt = drm->syncpt_2d;
+	}
+	simple_mtx_unlock(&drm->channel_lock);
+
+	*id = channel->syncpt;
+	return err;
 }
 
 int drm_tegra_channel_open(struct drm_tegra_channel **channelp,
@@ -179,15 +211,21 @@ int drm_tegra_channel_close(struct drm_tegra_channel *channel)
 		/* its BO mappings go with the context */
 		simple_mtx_lock(&drm->channel_lock);
 		list_del(&channel->link);
+		/* the shared 2D syncpoint goes with its last user */
+		if (channel->syncpt && channel->class == HOST1X_CLASS_GR2D &&
+		    --drm->syncpt_2d_users)
+			channel->syncpt = 0;
 		simple_mtx_unlock(&drm->channel_lock);
 
 		memset(&close_args, 0, sizeof(close_args));
 		close_args.context = channel->context;
 		err = drm_tegra_ioctl(drm->fd, DRM_IOCTL_TEGRA_CHANNEL_CLOSE, &close_args);
 
-		memset(&sp_args, 0, sizeof(sp_args));
-		sp_args.id = channel->syncpt;
-		drm_tegra_ioctl(drm->fd, DRM_IOCTL_TEGRA_SYNCPOINT_FREE, &sp_args);
+		if (channel->syncpt) {
+			memset(&sp_args, 0, sizeof(sp_args));
+			sp_args.id = channel->syncpt;
+			drm_tegra_ioctl(drm->fd, DRM_IOCTL_TEGRA_SYNCPOINT_FREE, &sp_args);
+		}
 
 		free(channel);
 		return err;

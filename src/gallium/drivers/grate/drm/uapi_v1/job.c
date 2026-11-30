@@ -87,9 +87,15 @@ int drm_tegra_job_new(struct drm_tegra_job **jobp,
 		      struct drm_tegra_channel *channel)
 {
 	struct drm_tegra_job *job;
+	uint32_t syncpt;
+	int err;
 
 	if (!jobp || !channel)
 		return -EINVAL;
+
+	err = drm_tegra_channel_syncpt(channel, &syncpt);
+	if (err < 0)
+		return err;
 
 	job = calloc(1, sizeof(*job));
 	if (!job)
@@ -97,7 +103,7 @@ int drm_tegra_job_new(struct drm_tegra_job **jobp,
 
 	list_inithead(&job->pushbufs);
 	job->channel = channel;
-	job->syncpt = channel->syncpt;
+	job->syncpt = syncpt;
 
 	*jobp = job;
 

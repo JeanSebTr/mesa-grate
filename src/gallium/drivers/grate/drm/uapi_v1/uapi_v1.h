@@ -31,6 +31,7 @@ struct drm_tegra_channel {
 	struct drm_tegra *drm;
 	enum host1x_class class;
 	uint64_t context;
+	/* channel UAPI: 0 until the first job, see drm_tegra_channel_syncpt() */
 	uint32_t syncpt;
 
 	/* channel UAPI: entry in drm->channels, and the ID BO mappings use */
@@ -38,6 +39,8 @@ struct drm_tegra_channel {
 	struct list_head link;
 	uint32_t serial;
 };
+
+int drm_tegra_channel_syncpt(struct drm_tegra_channel *channel, uint32_t *id);
 
 struct drm_tegra_fence {
 	struct drm_tegra *drm;
