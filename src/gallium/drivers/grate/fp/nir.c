@@ -3680,6 +3680,19 @@ chain_instrs(nir_def *def, struct set *seen, struct util_dynarray *out,
    util_dynarray_append_typed(out, nir_instr *, instr);
 }
 
+/* whether everything instr reads of the chains (seen) is placed already */
+static bool
+chain_ready(nir_instr *instr, struct set *seen, struct set *placed)
+{
+   nir_alu_instr *alu = nir_instr_as_alu(instr);
+   for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
+      nir_instr *src = nir_def_instr(alu->src[i].src.ssa);
+      if (_mesa_set_search(seen, src) && !_mesa_set_search(placed, src))
+         return false;
+   }
+   return true;
+}
+
 /*
  * A texture coordinate's x and y, each computed from the same varyings:
  * interleave the two chains step by step right before the lookup, so the
@@ -3756,16 +3769,36 @@ interleave_coords(nir_shader *s)
                }
             }
             _mesa_hash_table_destroy(loads, NULL);
-            for (unsigned i = 0; i < MAX2(n0, n1); i++) {
-               for (int k = 0; k < 2; k++) {
-                  unsigned n = k ? n1 : n0;
-                  if (i >= n)
+            /*
+             * x and y turn by turn, an instruction only once what it reads
+             * of the two chains is placed: a term both read is in x's list,
+             * maybe after y's turn to read it comes. Each list is in
+             * dependency order and x's reads nothing of y's, so one of the
+             * two always has its next instruction ready.
+             */
+            struct set *placed = _mesa_pointer_set_create(NULL);
+            const unsigned n[2] = { n0, n1 };
+            unsigned at[2] = { 0, 0 };
+            for (int turn = 0; at[0] < n0 || at[1] < n1; turn ^= 1) {
+               bool moved = false;
+               for (int t = 0; t < 2 && !moved; t++) {
+                  int k = turn ^ t;
+                  if (at[k] >= n[k])
                      continue;
-                  nir_instr *mv = *util_dynarray_element(&ch[k], nir_instr *, i);
+                  nir_instr *mv = *util_dynarray_element(&ch[k], nir_instr *, at[k]);
+                  if (!chain_ready(mv, seen, placed))
+                     continue;
                   nir_instr_remove(mv);
                   nir_instr_insert_before(&vec->instr, mv);
+                  _mesa_set_add(placed, mv);
+                  at[k]++;
+                  moved = true;
                }
+               assert(moved);
+               if (!moved)
+                  break;
             }
+            _mesa_set_destroy(placed, NULL);
             progress = true;
          }
          util_dynarray_fini(&ch[0]);

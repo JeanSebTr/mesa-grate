@@ -1,0 +1,45 @@
+# The x and y of a texture coordinate share a per-pixel term: an order that
+# computes them side by side must still compute the shared term first.
+[require]
+GL ES >= 2.0
+GLSL ES >= 1.00
+
+[vertex shader]
+#version 100
+attribute vec4 piglit_vertex;
+varying vec2 v;
+void main()
+{
+	gl_Position = piglit_vertex;
+	v = piglit_vertex.xy * 0.5 + 0.5;
+}
+
+[fragment shader]
+#version 100
+precision mediump float;
+varying vec2 v;
+uniform sampler2D tex;
+uniform vec4 k;
+void main()
+{
+	/* the shared term, too long to compute once per user */
+	float d = v.x * k.x + v.y * k.y;
+	d = d * v.x + k.y;
+	d = d * v.y + k.x;
+	d = d * v.x + k.y;
+	d = d * v.y + k.x;
+	float w = 1.0 / d;
+	gl_FragColor = texture2D(tex, vec2((v.x * k.z + k.w) * w, v.y * w * k.z));
+}
+
+[test]
+texture rgbw 0 (8, 8)
+uniform int tex 0
+uniform vec4 k 1.0 1.0 2.0 0.0
+clear color 0.0 0.0 0.0 1.0
+clear
+draw rect -1 -1 2 2
+# coordinates (0.38, 0.38), (0.24, 0.71) and (0.82, 0.34)
+relative probe rgba (0.25, 0.25) (1.0, 0.0, 0.0, 1.0)
+relative probe rgba (0.25, 0.75) (0.0, 0.0, 1.0, 1.0)
+relative probe rgba (0.6, 0.25) (0.0, 1.0, 0.0, 1.0)
