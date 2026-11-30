@@ -646,7 +646,7 @@ emit_render_targets(struct grate_context *context)
     */
    uint32_t mask = fb->mask;
    const struct grate_fp_info *info = context->fshader ?
-                                      &grate_fs_variant(context)->info[0] : NULL;
+                                      &grate_fs_variant(context)->pass[0].info : NULL;
    for (i = 0; info && i < (unsigned)info->num_spill_slots; i++) {
       bool rgba8 = info->spill_rgba8 & (1u << i);
       unsigned rt = 4 + i;
@@ -871,10 +871,10 @@ emit_program(struct grate_context *context)
    struct grate_stream *stream = &context->gr3d->stream;
 
    const struct grate_fs_variant *fs = grate_fs_variant(context);
-   const struct grate_fp_info *info = &fs->info[context->fs_pass];
+   const struct grate_fp_info *info = &fs->pass[context->fs_pass].info;
 
    emit_shader(stream, &context->vshader->blob);
-   emit_shader(stream, &fs->blobs[context->fs_pass]);
+   emit_shader(stream, &fs->pass[context->fs_pass].blob);
    emit_fs_uniforms(context, info);
 
    uint32_t cull_face_linker_setup = TGR3D_VAL(CULL_FACE_LINKER_SETUP,

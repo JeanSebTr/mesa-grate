@@ -28,14 +28,17 @@ struct grate_vertex_shader_state {
  * with different passes, uniform tables, linking and spill slots.
  */
 struct grate_fs_variant {
-   struct grate_shader_blob blobs[GRATE_FP_MAX_SEGMENTS];
-   struct grate_fp_info info[GRATE_FP_MAX_SEGMENTS];
-   int num_segments; /* 0: not compiled yet */
+   int num_segments;
+   struct grate_fs_pass {
+      struct grate_shader_blob blob;
+      struct grate_fp_info info;
+   } pass[];
 };
 
 struct grate_fragment_shader_state {
    struct pipe_shader_state base;
-   struct grate_fs_variant variants[GRATE_BLEND_COUNT];
+   /* allocated when the mode is first drawn with (unblended: at creation) */
+   struct grate_fs_variant *variants[GRATE_BLEND_COUNT];
    struct nir_shader *nir;
 };
 
