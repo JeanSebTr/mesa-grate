@@ -511,6 +511,8 @@ operand(struct comp *c, const struct val *v)
       s.index = v->index;
       break;
    default:
+      /* nothing holds it: never a constant in its place */
+      fail(c, "source without a value");
       s.index = REG_LOWP_0_1;
       s.datatype = FP_DATATYPE_FIXED10;
       break;
@@ -2817,6 +2819,39 @@ pass_has_work(struct grate_fp_shader *fp)
    return false;
 }
 
+static bool
+src_is_defined(nir_src *src, void *data)
+{
+   BITSET_WORD *defined = data;
+   return BITSET_TEST(defined, src->ssa->index);
+}
+
+/*
+ * Whether every value is defined before its readers, in a single block
+ * with indexed defs. The orders compiled here come from passes of our own
+ * that move instructions, and release builds don't validate NIR: a read
+ * ahead of its definition must fail the candidate, not compile.
+ */
+static bool
+defs_before_uses(nir_function_impl *impl)
+{
+   BITSET_WORD *defined = BITSET_CALLOC(impl->ssa_alloc);
+   bool ok = true;
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr(instr, block) {
+         if (!nir_foreach_src(instr, src_is_defined, defined)) {
+            ok = false;
+            break;
+         }
+         nir_def *def = nir_instr_def(instr);
+         if (def)
+            BITSET_SET(defined, def->index);
+      }
+   }
+   free(defined);
+   return ok;
+}
+
 /*
  * Compile into up to max_segments programs (passes). A pass ends once it
  * holds `cut` batches or `ucut` uniforms: what's live then goes to spill
@@ -2843,6 +2878,10 @@ compile(struct grate_fp_shader *fps, int max_segments, int cut, int ucut,
 
    nir_index_ssa_defs(impl);
    nir_index_instrs(impl);
+   if (!defs_before_uses(impl)) {
+      *error = "value read before its definition";
+      return false;
+   }
    c.num_defs = impl->ssa_alloc;
    c.vals = CALLOC(c.num_defs * NIR_MAX_VEC_COMPONENTS, sizeof(struct val));
    c.act = MALLOC(c.num_defs * NIR_MAX_VEC_COMPONENTS * sizeof(unsigned));
@@ -4379,6 +4418,8 @@ grate_nir_to_fp(struct grate_fp_shader *fps, int *num_segments, nir_shader *s,
          return true;
    }
 
+   if (!*error)
+      *error = err;
    /* nothing fits: draw nothing (Gallium can't fail a shader), as compile()
     * does for a shader it can't handle at all */
    struct comp c = { .nir = s, .rows = 1 };
